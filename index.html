@@ -526,7 +526,7 @@ function openUnit(id) {
   var u = U(id); if (u.contractId) return openC(u.contractId);
   var p = PR(u.propertyId), past = M.contracts.filter(function (c) { return c.unitId === id; }).sort(function (a, b) { return a.start < b.start ? 1 : -1; });
   var h = sheetHead('شقة ' + esc(u.number) + ' — ' + esc(p.name), '<span class="pill p-vac">شاغرة</span>') +
-    '<div class="info"><div><small>الدور</small>' + esc(u.floor || '—') + '</div><div><small>الغرف</small>' + esc(u.rooms || '—') + '</div><div><small>العداد / الاشتراك</small>' + esc(u.meter || '—') + '</div><div><small>الكهرباء مشمولة</small>' + esc(u.elecIncluded || '—') + '</div></div>' +
+    unitInfo(u) + '<button class="btn wa block" onclick="unitMsg(\'' + id + '\')">💬 إرسال معلومات الشقة لمستأجر مهتم</button><div style="height:8px"></div>' +
     (u.familyOnly ? '<div class="hint">👨‍👩‍👧 هذه الشقة للعائلات فقط</div>' : '') +
     '<button class="btn pri block" onclick="appLink(\'' + id + '\')">📝 رابط طلب استئجار</button><div style="height:8px"></div>' +
     '<button class="btn block" onclick="contractForm({unitId:\'' + id + '\'})">+ تأجير مباشر (عقد جديد بدون استمارة)</button><div style="height:8px"></div>' +
@@ -541,6 +541,51 @@ function openUnit(id) {
   openSheet(h);
 }
 
+
+// ---------- بيانات الشقة: الإيجار وطرق السداد والكهرباء ----------
+var PLANS = { 12: 'شهري', 4: 'ربع سنوي', 2: 'نصف سنوي', 1: 'دفعة واحدة' };
+function unitRent(u) { if (u.askRent) return { rent: u.askRent, last: false }; var l = M.contracts.filter(function (c) { return c.unitId === u.id; }).sort(function (a, b) { return a.start < b.start ? 1 : -1; })[0]; return { rent: l ? l.annualRent : 0, last: !!l }; }
+function unitPlans(u) { var p = String(u.payPlans || '').split(/[,،\s]+/).map(Number).filter(function (n) { return PLANS[n]; }); return p.length ? p : [12, 4, 2]; }
+function unitInfo(u) {
+  var r = unitRent(u), S = M.settings, fee = Math.round(r.rent * S.feeRate / 100);
+  var plans = unitPlans(u).map(function (n) { return '<div class="split" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>' + PLANS[n] + (n > 1 ? ' (' + n + ' دفعات)' : '') + '</span><b>' + money(Math.round(r.rent / n)) + ' ريال' + (n > 1 ? ' / دفعة' : '') + '</b></div>'; }).join('');
+  return '<div class="card" style="margin-bottom:10px"><div class="split"><span class="muted" style="font-size:12.5px">الإيجار السنوي' + (r.last ? ' (آخر إيجار — لم يُحدد إيجار جديد)' : '') + '</span><b style="font-size:20px">' + (r.rent ? money(r.rent) + ' ريال' : '—') + '</b></div>' +
+    (r.rent ? '<div style="margin-top:8px;font-size:13.5px">' + plans + '</div><div class="split" style="margin-top:8px;font-size:13px"><span class="muted">التأمين</span><b>' + money(S.defaultDeposit) + '</b></div><div class="split" style="font-size:13px"><span class="muted">رسوم العقد (' + S.feeRate + '%)</span><b>' + money(fee) + '</b></div>' : '') + '</div>' +
+    '<div class="info"><div><small>الدور</small>' + esc(u.floor || '—') + '</div><div><small>الغرف</small>' + esc(u.rooms || '—') + '</div>' +
+    '<div><small>⚡ عداد الكهرباء</small>' + esc(u.meter || '—') + '</div><div><small>الكهرباء مشمولة</small>' + esc(u.elecIncluded || '—') + '</div>' +
+    '<div><small>السكن</small>' + (u.familyOnly ? 'للعائلات فقط' : 'عائلات وأفراد') + '</div><div><small>ملاحظات</small>' + esc(u.notes || '—') + '</div>' +
+    (u.features ? '<div style="grid-column:1/-1"><small>المميزات</small>' + esc(u.features) + '</div>' : '') + '</div>';
+}
+function unitMsg(id) {
+  var u = U(id), p = PR(u.propertyId), r = unitRent(u), S = M.settings, fee = Math.round(r.rent * S.feeRate / 100);
+  if (!r.rent) { toast('حدد الإيجار السنوي للشقة أولًا'); return unitForm(id); }
+  var t = 'السلام عليكم 🌷\nمعلومات الشقة رقم ' + u.number + ' — ' + p.name + ':\n' +
+    (u.rooms ? '🛏️ الغرف: ' + u.rooms + '\n' : '') + (u.floor ? '🏢 الدور: ' + u.floor + '\n' : '') + (u.features ? '✨ ' + u.features + '\n' : '') +
+    '💰 الإيجار السنوي: ' + money(r.rent) + ' ريال\n📅 طرق السداد:\n' + unitPlans(u).map(function (n) { return '• ' + PLANS[n] + ': ' + money(Math.round(r.rent / n)) + ' ريال' + (n > 1 ? ' كل ' + ({ 12: 'شهر', 4: '3 أشهر', 2: '6 أشهر' })[n] : ''); }).join('\n') +
+    '\n🛡️ التأمين: ' + money(S.defaultDeposit) + ' ريال (يُسترد عند الإخلاء حسب الشروط)\n🧾 رسوم توثيق العقد: ' + money(fee) + ' ريال' +
+    '\n⚡ الكهرباء: ' + (u.elecIncluded === 'نعم' ? 'مشمولة في الإيجار' : 'على المستأجر — يُربط العداد باسمه') +
+    (u.familyOnly ? '\n👨‍👩‍👧 الشقة للعائلات فقط' : '') + '\n\n' + (S.collector || '') + ' – ' + (S.office || '');
+  appMsgSheet('💬 معلومات الشقة ' + esc(u.number), '', t, '<div class="hint">اختر رقم المستأجر بعد فتح الواتساب، أو انسخ الرسالة.</div>');
+}
+function unitSheet(id) { var u = U(id), p = PR(u.propertyId); openSheet(sheetHead('🏠 شقة ' + esc(u.number) + ' — ' + esc(p.name)) + unitInfo(u) + '<button class="btn block" onclick="unitForm(\'' + id + '\')">✏️ تعديل بيانات الشقة</button>'); }
+// ---------- مسدد حتى، والضبط حتى تاريخ ----------
+function sibInsts(c) { var ids = c.siblings || [c.id], L = []; ids.forEach(function (x) { var cx = C(x); if (cx) L = L.concat(cx.installments); }); return L.sort(function (a, b) { return a.due < b.due ? -1 : 1; }); }
+function paidToAll(c) {
+  var ins = sibInsts(c).filter(function (i) { return i.amount > 0; }), to = '', part = 0;
+  for (var k = 0; k < ins.length; k++) { if (ins[k].remaining <= 0.009) to = k + 1 < ins.length ? addDays(ins[k + 1].due, -1) : (C((c.siblings || [c.id]).slice(-1)[0]) || c).end; else { part = ins[k].paid || 0; break; } }
+  return { to: to, part: part };
+}
+function paidToLine(c) { var p = paidToAll(c); return p.to ? '<b>' + dmy(p.to) + '</b>' + (p.part ? ' <span class="muted">+ ' + money(p.part) + ' من الدفعة التالية</span>' : '') : '<span style="color:var(--late)">لم يسدد من هذا العقد</span>'; }
+function adtPrev(cid) {
+  var f = $('adt'), D = f.to.value; if (!D) return; var n = adjToDate(cid, D);
+  $('adtPrev').innerHTML = Math.abs(n) < 1 ? '✓ المنصة تُظهره مسددًا حتى هذا التاريخ أصلًا' : n > 0 ? 'ينقص المنصة <b>' + money(n) + '</b> ليظهر مسددًا حتى ' + dmy(D) + ' — تُضاف تسوية تخصمها من المطالبة' : 'في المنصة مبالغ تغطي بعد ' + dmy(D) + ' بـ<b>' + money(-n) + '</b> — تُضاف مطالبة بها حتى يظهر الصحيح';
+}
+function adjToDate(cid, D) {
+  var c = C(cid), ids = c.siblings || [cid];
+  var paid = ids.reduce(function (s, x) { var cx = C(x); return s + (cx ? cx.paid : 0); }, 0);
+  var need = sibInsts(c).filter(function (i) { return i.due <= D; }).reduce(function (s, i) { return s + i.amount; }, 0);
+  return Math.round((need - paid) * 100) / 100;
+}
 // ---------- بطاقة العقد ----------
 function sheetHead(t, right) { return '<div class="grab"></div><div class="sh"><b>' + t + '</b>' + (right || '') + '<button class="iconbtn" onclick="closeSheet()">✕</button></div>'; }
 function openC(id) {
@@ -566,6 +611,7 @@ function openC(id) {
     '</div>' +
     '<div class="info"><div><small>الجوال</small>' + (c.phone ? esc(c.phone) : '<span style="color:var(--late)">غير مسجل</span>') + (c.phone2 ? '<br>' + esc(c.phone2) : '') + '</div>' +
     '<div><small>لغة التواصل</small><select style="border:1px solid var(--line);border-radius:8px;padding:4px;width:100%" onchange="act(\'apiSaveTenant\',{id:\'' + c.tenantId + '\',lang:this.value},\'تم حفظ اللغة\').then(function(){openC(\'' + id + '\')})">' + langs + '</select></div>' +
+    '<div style="grid-column:1/-1"><small>✅ مسدد حتى</small>' + paidToLine(c) + '</div>' +
     '<div><small>مدة العقد</small>' + dmy(c.start) + ' ← ' + dmy(c.end) + '</div><div><small>الإيجار السنوي / الدفعات</small>' + money(c.annualRent) + ' / ' + c.perYear + ' دفعات</div>' +
     '<div><small>الجنسية</small>' + esc(c.nationality || '—') + '</div><div><small>البريد</small>' + esc(c.email || '—') + '</div>' +
     '<div style="grid-column:1/-1;cursor:pointer" onclick="elecForm(\'' + id + '\')"><small>⚡ الكهرباء (اضغط للتحديث)</small>' + elecLine(c) + '</div>' +
@@ -581,7 +627,7 @@ function openC(id) {
     h += '<div class="hint" style="margin-top:8px">' + c.discounts.map(function (d) { return '🎁 ' + esc(d.label) + ': <b>' + money(d.amount) + '</b> ريال <a style="color:var(--late);cursor:pointer;margin-inline-start:6px" onclick="if(confirm(\'حذف هذا الخصم؟\'))act(\'apiDeleteInstallment\',{id:\'' + d.id + '\'},\'تم حذف الخصم\').then(function(){openC(\'' + id + '\')})">حذف</a>'; }).join('<br>') + '</div>';
   }
   h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + (!c.ended ? '<button class="btn sm" onclick="graceForm(\'' + id + '\')">🎁 خصم فترة سماح</button>' : '') +
-    '<button class="btn sm" onclick="alignForm(\'' + id + '\')">🔗 مطابقة مع إيجار</button><button class="btn sm" onclick="adjustForm(\'' + id + '\')">⚖️ تسوية رصيد</button>' +
+    '<button class="btn sm" onclick="unitSheet(\'' + c.unitId + '\')">🏠 بيانات الشقة</button><button class="btn sm" onclick="alignForm(\'' + id + '\')">🔗 مطابقة مع إيجار</button><button class="btn sm" onclick="adjustForm(\'' + id + '\')">⚖️ تسوية رصيد</button>' +
     '<button class="btn sm" onclick="portalShare(\'' + id + '\')">📄 رابط كشف الحساب للمستأجر</button><button class="btn sm" onclick="confirmMsg(\'' + id + '\')">📋 رسالة تأكيد بيانات العقد</button>' +
     (!c.ended ? '<button class="btn sm" onclick="evictionMsg(\'' + id + '\')">📤 إلى مسؤول الإخلاء</button>' : '') + '</div>' +
     (c.handoverFrom ? '<div class="hint" style="margin-top:8px">🔄 <b>تسليم داخلي</b> من ' + esc((C(c.handoverFrom) || {}).tenantName || '') + ' — المستأجر مسؤول عن الصيانة والأضرار السابقة.<br>' +
@@ -1217,7 +1263,16 @@ function adjustForm(cid) {
     fld('المتأخر الصحيح حتى اليوم (حسب أرمى / إيكاد)', '<input name="target" inputmode="decimal" required oninput="var v=parseFloat(this.value.replace(/,/g,\'\'))||0;$(\'adPrev\').innerHTML=\'الفرق: <b>\'+money(v-' + (c.overdue - c.credit) + ')+\'</b> ريال\'">') +
     fld('ملاحظة', '<input name="note" placeholder="مثال: مطابقة مع كشف إيكاد 11/2026">') + '<div class="hint" id="adPrev"></div>' +
     '<div class="hint">تُضاف "تسوية رصيد" إلى جدول الاستحقاقات، ولا تُسجَّل كدفعة، فلا تؤثر على التحصيل ولا على مستحقاتك. يمكنك حذفها لاحقًا.</div><button class="btn pri block">تطبيق التسوية</button></form>';
+  var lastEnd = (C((c.siblings || [cid]).slice(-1)[0]) || c).end;
+  h += '<h2 class="sec">أو: مسدد حتى تاريخ (كما يظهر في إيكاد)</h2><form id="adt">' +
+    fld('مسدد حتى', '<input type="date" name="to" required max="' + lastEnd + '" oninput="adtPrev(\'' + cid + '\')">') + '<div class="hint" id="adtPrev">اكتب آخر يوم يغطيه سداده، مثل 28/02/2027. يُضبط الرصيد فتظهر كل الدفعات حتى هذا التاريخ مسددة.</div>' +
+    '<div class="muted" style="font-size:12px;margin-bottom:8px">يتوفر حتى نهاية عقده في المنصة (' + dmy(lastEnd) + '). لتاريخ بعده: جدّد العقد أولًا.</div><button class="btn pri block">ضبط حتى هذا التاريخ</button></form>';
   openSheet(h);
+  $('adt').onsubmit = function (e) {
+    e.preventDefault(); var D = this.to.value, need = adjToDate(cid, D);
+    if (Math.abs(need) < 1) return toast('مضبوط أصلًا ✓');
+    act('apiAdjustBalance', { contractId: cid, diff: -need, note: 'مسدد حتى ' + dmy(D) }, 'تم الضبط ✅').then(function () { openC(cid); });
+  };
   $('adf').onsubmit = function (e) {
     e.preventDefault(); var d = formData(this), t = parseFloat(String(d.target).replace(/,/g, '')) || 0, diff = Math.round((t - (c.overdue - c.credit)) * 100) / 100;
     if (!diff) return toast('لا يوجد فرق');
@@ -1410,11 +1465,14 @@ function unitForm(id) {
   var h = sheetHead('تعديل شقة ' + esc(u.number)) + '<form id="uf"><input type="hidden" name="id" value="' + id + '"><input type="hidden" name="propertyId" value="' + u.propertyId + '">' +
     '<div class="row2">' + fld('رقم الشقة', '<input name="number" value="' + esc(u.number) + '" required>') + fld('الدور', '<input name="floor" value="' + esc(u.floor) + '">') + '</div>' +
     '<div class="row2">' + fld('الغرف', '<input name="rooms" value="' + esc(u.rooms) + '">') + fld('الكهرباء مشمولة', '<select name="elecIncluded">' + opt('', '—') + opt('نعم', 'نعم', u.elecIncluded === 'نعم') + opt('لا', 'لا', u.elecIncluded === 'لا') + '</select>') + '</div>' +
-    fld('رقم العداد / الاشتراك', '<input name="meter" value="' + esc(u.meter) + '">') +
+    fld('⚡ رقم عداد الكهرباء / الاشتراك', '<input name="meter" value="' + esc(u.meter) + '">') +
+    '<div class="row2">' + fld('الإيجار السنوي المطلوب', '<input name="askRent" inputmode="decimal" value="' + (u.askRent || '') + '" placeholder="فارغ = آخر إيجار">') +
+    fld('طرق السداد المتاحة', '<select name="payPlans">' + [['', 'شهري / ربع سنوي / نصف سنوي'], ['12,4,2,1', 'كل الطرق + دفعة واحدة'], ['4,2', 'ربع سنوي ونصف سنوي'], ['4', 'ربع سنوي فقط'], ['2', 'نصف سنوي فقط'], ['12', 'شهري فقط']].map(function (x) { return opt(x[0], x[1], String(u.payPlans || '') === x[0]); }).join('') + '</select>') + '</div>' +
+    fld('المميزات (تظهر في رسالة المستأجر)', '<input name="features" value="' + esc(u.features || '') + '" placeholder="مثال: مطبخ راكب، مكيفات، مدخل مستقل">') +
     fld('من يُسمح له بالسكن', '<select name="familyOnly">' + opt('', 'الجميع (عائلات وأفراد)', !u.familyOnly) + opt('نعم', 'للعائلات فقط', u.familyOnly) + '</select>') +
     fld('ملاحظات', '<input name="notes" value="' + esc(u.notes) + '">') + '<button class="btn pri block">حفظ</button></form>';
   openSheet(h);
-  $('uf').onsubmit = function (e) { e.preventDefault(); act('apiSaveUnit', formData(this), 'تم الحفظ').then(closeSheet); };
+  $('uf').onsubmit = function (e) { e.preventDefault(); act('apiSaveUnit', formData(this), 'تم الحفظ').then(function () { U(id).contractId ? unitSheet(id) : openUnit(id); }); };
 }
 function settingsForm() {
   var S = M.settings;
